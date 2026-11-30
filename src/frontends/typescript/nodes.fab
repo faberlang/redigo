@@ -1,0 +1,30 @@
++++ toml
+locale = "en"
+
++++ faber
+import from "norma:value"
+
+@ public
+fn field(value n, string key) → string {
+    return value.get(n, key) ↦ string ⊥ ""
+}
+
+@ public
+fn flag(value n, string key) → bool {
+    return value.get(n, key) ↦ bool ⊥ false
+}
+
+@ public
+fn items(value n, string key) → list<value> {
+    return value.get(n, key) ↦ list<value> ⊥ empty
+}
+
+@ public
+fn refuse(value n) → string ⇥ string {
+    throw "unsupported TypeScript at §:§: § (§)"(value.get(n, "line") ↦ int ⊥ 0, value.get(n, "column") ↦ int ⊥ 0, field(n, "kind"), field(n, "text"))
+}
+
+@ public
+fn explain(value n, string reason) → string ⇥ string {
+    throw "unsupported TypeScript at §:§: § (§)"(value.get(n, "line") ↦ int ⊥ 0, value.get(n, "column") ↦ int ⊥ 0, reason, field(n, "text"))
+}

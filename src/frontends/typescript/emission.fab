@@ -1,0 +1,13 @@
++++ toml
+locale = "en"
+
++++ faber
+@ public
+fn quoted(string raw) → string {
+    return "«§»"(raw)
+}
+
+@ public
+fn header() → string {
+    return "+++ toml\nlocale = \"en\"\n+++ faber\n"
+}

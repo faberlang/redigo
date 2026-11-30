@@ -1,0 +1,34 @@
++++ toml
+locale = "en"
+
++++ faber
+@ public
+fn type_name(string name) → string ⇥ string {
+    if name ≡ "number" then return "f64"
+
+    if name ≡ "string" then return "string"
+
+    if name ≡ "boolean" then return "bool"
+
+    if name ≡ "void" then return "void"
+
+    if name.length() ≡ 1 and "ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(name) then return name
+
+    if name ≡ "unknown" or name ≡ "any" then return "value"
+
+    if name ≡ "null" or name ≡ "undefined" {
+        throw "null/undefined distinction needs a conversion policy"
+    }
+
+    if name.ends_with("[]") {
+        let string element ← name.slice(0, name.length() - 2)
+
+        if element.starts_with("readonly ") {
+            throw "readonly array type mapping pending"
+        }
+
+        return "list<§>"(type_name(element))
+    }
+
+    throw "unsupported TypeScript type: §"(name)
+}

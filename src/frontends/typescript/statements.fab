@@ -1,0 +1,113 @@
++++ toml
+locale = "en"
+
++++ faber
+import from "norma:value"
+
+import from "./nodes"
+
+import from "./types"
+
+import from "./expressions"
+
+@ public
+fn body(value n) → string ⇥ string {
+    if nodes.field(n, "kind") ≢ "Block" then return statement(n)
+
+    mut string out ← ""
+
+    for from nodes.items(n, "items") let stmt {
+        out ← out + statement(stmt)
+    }
+
+    return out
+}
+
+fn statement(value n) → string ⇥ string {
+    let string kind ← nodes.field(n, "kind")
+
+    if kind ≡ "ReturnStatement" {
+        if value.get(n, "expr") is none then return "return\n"
+
+        return "return §\n"(expressions.expr(value.get(n, "expr")))
+    }
+
+    if kind ≡ "VariableStatement" {
+        if nodes.flag(n, "unsupported") then return nodes.refuse(n)
+
+        mut string out ← ""
+
+        for from nodes.items(n, "items") let decl {
+            if nodes.flag(decl, "unsupported") then return nodes.refuse(decl)
+
+            out ← out + "§ § § ← §\n"(nodes.flag(n, "mutable") ✓ "mut" ✗ "let", types.type_name(nodes.field(decl, "type")), nodes.field(decl, "name"), expressions.expr(value.get(decl, "init")))
+        }
+
+        return out
+    }
+
+    if kind ≡ "IfStatement" {
+        mut string out ← "if § {\n§}\n"(expressions.condition(value.get(n, "test")), body(value.get(n, "then")))
+
+        if value.get(n, "else") not is none {
+            out ← out + "else {\n§}\n"(body(value.get(n, "else")))
+        }
+
+        return out
+    }
+
+    if kind ≡ "ForOfStatement" {
+        if nodes.flag(n, "unsupported") or not nodes.field(value.get(n, "expr"), "type").ends_with("[]") then return nodes.refuse(n)
+
+        return "for from § § § {\n§}\n"(expressions.expr(value.get(n, "expr")), nodes.flag(n, "mutable") ✓ "mut" ✗ "let", nodes.field(n, "binder"), body(value.get(n, "body")))
+    }
+
+    if kind ≡ "WhileStatement" then return "while § {\n§}\n"(expressions.condition(value.get(n, "test")), body(value.get(n, "body")))
+
+    if kind ≡ "ExpressionStatement" {
+        let value e ← value.get(n, "expr")
+
+        if nodes.field(e, "kind") ≡ "BinaryExpression" and (nodes.field(e, "op") ≡ "+=" or nodes.field(e, "op") ≡ "-=" or nodes.field(e, "op") ≡ "*=" or nodes.field(e, "op") ≡ "/=") {
+            let value left ← value.get(e, "left")
+
+            if nodes.field(left, "kind") ≢ "Identifier" or nodes.flag(left, "foreign") then return nodes.refuse(e)
+
+            let string op ← nodes.field(e, "op")
+
+            if (op ≡ "*=" or op ≡ "/=") and nodes.field(left, "type") ≢ "number" then return nodes.refuse(e)
+
+            let string lhs ← expressions.expr(left)
+            mut string mapped ← "+"
+
+            if op ≡ "-=" {
+                mapped ← "-"
+            }
+            elif op ≡ "*=" {
+                mapped ← "*"
+            }
+            elif op ≡ "/=" {
+                mapped ← "÷"
+            }
+
+            return "§ ← § § §\n"(lhs, lhs, mapped, expressions.expr(value.get(e, "right")))
+        }
+
+        if nodes.field(e, "kind") ≡ "BinaryExpression" and nodes.field(e, "op") ≡ "=" then return "§ ← §\n"(expressions.expr(value.get(e, "left")), expressions.expr(value.get(e, "right")))
+
+        if nodes.field(e, "kind") ≡ "PostfixUnaryExpression" or nodes.field(e, "kind") ≡ "PrefixUnaryExpression" {
+            if nodes.field(value.get(e, "expr"), "kind") ≢ "Identifier" then return nodes.refuse(e)
+
+            if nodes.field(e, "op") ≡ "++" then return "§ ← § + 1.0\n"(expressions.expr(value.get(e, "expr")), expressions.expr(value.get(e, "expr")))
+
+            if nodes.field(e, "op") ≡ "--" then return "§ ← § - 1.0\n"(expressions.expr(value.get(e, "expr")), expressions.expr(value.get(e, "expr")))
+        }
+
+        return "§\n"(expressions.expr(e))
+    }
+
+    if kind ≡ "BreakStatement" then return "break\n"
+
+    if kind ≡ "ContinueStatement" then return "continue\n"
+
+    return nodes.refuse(n)
+}

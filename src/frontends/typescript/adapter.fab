@@ -1,0 +1,37 @@
++++ toml
+locale = "en"
+
++++ faber
+import from "norma:process"
+
+import from "norma:json"
+
+import from "norma:value"
+
+import from "./nodes"
+
+# The external compiler owns parsing and resolution; this module owns its process boundary.
+@ public
+fn load(string root, string input, string project) → value {
+    let string adapter ← "§/adapters/typescript/bridge.cjs"(root)
+
+    do {
+        let value result ← process.capture(["node", adapter, input, project])
+        let int status ← value.get(result, "status") ↦ int ⊥ (-1)
+
+        if status ≢ 0 {
+            panic nodes.field(result, "stderr")
+        }
+
+        do {
+            let json parsed ← json.parse(nodes.field(result, "stdout"))
+            return parsed ↦ value
+        }
+        catch parse_err {
+            panic parse_err
+        }
+    }
+    catch err {
+        panic err
+    }
+}

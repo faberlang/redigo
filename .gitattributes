@@ -1,0 +1,2 @@
+# This is an exact byte-for-byte snapshot of generated source.
+tests/fixtures/features.expected.txt whitespace=-blank-at-eol,-blank-at-eof

@@ -1,0 +1,12 @@
+#!/usr/bin/env fsh
++++ toml
+locale = "en"
+
++++ faber
+import from "norma:process"
+
+import from "./cli"
+
+main {
+    cli.run(process.argv())
+}

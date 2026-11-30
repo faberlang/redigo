@@ -1,0 +1,107 @@
++++ toml
+locale = "en"
+
++++ faber
+import from "norma:fs"
+
+import from "./rewrite"
+
+# Collect before writing so the destination never becomes part of the walk.
+fn collect(string root, string relative) → list<string> ⇥ string {
+    let string dir ← relative ≡ "" ✓ root ✗ fs.join([root, relative])
+    mut list<string> files ← []
+    let list<string> entries ← entries_at(dir)
+
+    for from entries let entry {
+        if entry ≢ ".git" and entry ≢ "node_modules" {
+            let string child ← relative ≡ "" ✓ entry ✗ fs.join([relative, entry])
+            let string full ← fs.join([root, child])
+
+            if fs.is_symlink(full) {
+                throw "symbolic link in input tree: §"(child)
+            }
+
+            if fs.is_directory(full) {
+                files.extend(collect(root, child))
+            }
+            elif entry.ends_with(".tsx") or entry.ends_with(".mts") or entry.ends_with(".cts") {
+                throw "unsupported TypeScript file extension: §"(child)
+            }
+            elif fs.is_regular(full) and entry.ends_with(".ts") and not entry.ends_with(".d.ts") {
+                files.append(child)
+            }
+        }
+    }
+
+    return files
+}
+
+fn entries_at(string dir) → list<string> ⇥ string {
+    do {
+        return fs.list_dir(dir).sorted()
+    }
+    catch err {
+        throw "cannot scan §: §"(dir, err)
+    }
+}
+
+@ public
+fn convert(string root, string input, string output, bool partial) → void ⇥ string {
+    if fs.is_symlink(input) {
+        throw "input must be a non-symlink directory: §"(input)
+    }
+
+    if fs.is_symlink(output) {
+        throw "output already exists: §"(output)
+    }
+
+    let string source ← fs.resolve(input)
+    let string destination ← fs.resolve(output)
+
+    if not fs.is_directory(source) {
+        throw "input must be a non-symlink directory: §"(input)
+    }
+
+    if fs.exists(destination) or fs.is_symlink(destination) {
+        throw "output already exists: §"(output)
+    }
+
+    let list<string> files ← collect(source, "")
+
+    if files.length() ≡ 0 {
+        throw "no TypeScript source files found: §"(input)
+    }
+
+    mut list<string> outputs ← []
+
+    for from files let file {
+        outputs.append(rewrite.rewrite_project_file(root, fs.join([source, file]), source, partial))
+    }
+
+    do {
+        fs.create_dir(destination)
+
+        # The lists are built in lockstep, but the compiler cannot prove their lengths equal.
+        for range 0 ‥ files.length() let i {
+            let string file ← files[i]
+            let string target ← fs.join([destination, file.slice(0, file.length() - 3) + ".fab"])
+            fs.create_dir(fs.parent(target))
+
+            if fs.exists(target) or fs.is_symlink(target) {
+                panic "output collision: §"(target)
+            }
+
+            fs.write_file(target, outputs[i] + "\n")
+        }
+    }
+    catch err {
+        throw "cannot write output tree §: §"(output, err)
+    }
+
+    if partial {
+        print "processed § file(s) into § (partial mode; inspect skipped declarations)"(files.length(), destination)
+    }
+    else {
+        print "converted § file(s) into §"(files.length(), destination)
+    }
+}

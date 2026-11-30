@@ -1,0 +1,117 @@
++++ toml
+locale = "en"
+
++++ faber
+import from "norma:value"
+
+import from "norma:text"
+
+import from "./nodes"
+
+import from "./types"
+
+import from "./expressions"
+
+import from "./statements"
+
+import from "./emission" let output
+
+fn function_decl(value n, string name, bool public) → string ⇥ string {
+    if nodes.flag(n, "unsupported") or nodes.flag(n, "overload") then return nodes.refuse(n)
+
+    if nodes.flag(n, "predicate") {
+        throw "TypeScript type-predicate contract needs a Faber representation"
+    }
+
+    mut list<string> generics ← []
+
+    for from nodes.items(n, "generics") let g {
+        if nodes.field(g, "constraint") ≢ "" or nodes.field(g, "default") ≢ "" {
+            throw "generic constraints/defaults need mapping"
+        }
+
+        generics.append(nodes.field(g, "name"))
+    }
+
+    if generics.length() ≡ 0 {
+        for from nodes.items(n, "params") let p {
+            let string t ← nodes.field(p, "type")
+
+            if t.length() ≡ 1 and "ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(t) {
+                throw "contextual generic callable mapping pending"
+            }
+        }
+    }
+
+    let string generic_suffix ← generics.length() ≡ 0 ✓ "" ✗ "<§>"(text.join(generics, ", "))
+    mut list<string> params ← []
+
+    for from nodes.items(n, "params") let param {
+        if nodes.flag(param, "optional") or nodes.flag(param, "rest") or nodes.flag(param, "unsupported") then return nodes.refuse(param)
+
+        let string default_suffix ← value.get(param, "init") is none ✓ "" ✗ " optional coalesce §"(expressions.expr(value.get(param, "init")))
+        params.append("§ §§"(types.type_name(nodes.field(param, "type")), nodes.field(param, "name"), default_suffix))
+    }
+
+    let value b ← value.get(n, "body")
+    let string code ← nodes.field(b, "kind") ≡ "Block" ✓ statements.body(b) ✗ "return §\n"(expressions.expr(b))
+    return "§fn §§(§) → § {\n§}\n"(public ✓ "@ public\n" ✗ "", name, generic_suffix, text.join(params, ", "), types.type_name(nodes.field(n, "result")), code)
+}
+
+@ public
+fn declaration(value n) → string ⇥ string {
+    let string kind ← nodes.field(n, "kind")
+
+    if kind ≡ "FunctionDeclaration" then return function_decl(n, nodes.field(n, "name"), nodes.flag(n, "public"))
+
+    if kind ≡ "ImportDeclaration" {
+        if nodes.flag(n, "typeOnly") then return "# type-only import retained in TypeScript analysis\n"
+
+        if nodes.flag(n, "unsupported") or nodes.flag(n, "internalUnsupported") then return nodes.refuse(n)
+
+        let string path ← nodes.flag(n, "internal") ✓ nodes.field(n, "internalPath") ✗ nodes.field(n, "path")
+
+        if path.contains("§") or path.contains("»") or path.contains("\\") then return nodes.refuse(n)
+
+        let string prefix ← nodes.flag(n, "internal") ✓ "import from" ✗ "import ts"
+
+        if nodes.field(n, "namespace") ≢ "" then return "§ § let §\n"(prefix, output.quoted(path), nodes.field(n, "namespace"))
+
+        mut list<string> names ← []
+
+        for from nodes.items(n, "bindings") let binding {
+            if not nodes.flag(binding, "typeOnly") {
+                names.append("§ as §"(nodes.field(binding, "original"), nodes.field(binding, "name")))
+            }
+        }
+
+        if names.length() ≡ 0 then return ""
+
+        return "§ § let { § }\n"(prefix, output.quoted(path), text.join(names, ", "))
+    }
+
+    if kind ≡ "VariableStatement" {
+        mut string out ← ""
+
+        for from nodes.items(n, "items") let decl {
+            let value init ← value.get(decl, "init")
+
+            if nodes.field(init, "kind") ≡ "ArrowFunction" {
+                out ← out + function_decl(init, nodes.field(decl, "name"), nodes.flag(n, "public"))
+            }
+            else {
+                let string k ← nodes.field(init, "kind")
+
+                if nodes.flag(n, "mutable") or k ≢ "NumericLiteral" and k ≢ "StringLiteral" and k ≢ "TrueKeyword" and k ≢ "FalseKeyword" {
+                    throw "module runtime initialization needs lowering"
+                }
+
+                out ← out + "§const § § = §\n"(nodes.flag(n, "public") ✓ "@ public\n" ✗ "", types.type_name(nodes.field(decl, "type")), nodes.field(decl, "name"), expressions.expr(init))
+            }
+        }
+
+        return out
+    }
+
+    return nodes.refuse(n)
+}

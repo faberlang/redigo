@@ -1,0 +1,153 @@
++++ toml
+locale = "en"
++++ faber
+
+# CONVERTED VariableStatement 
+@ public
+fn magnitude(f64 x) → f64 {
+return ((x ≺ 0.0) ✓ (-x) ✗ x)
+}
+
+# CONVERTED VariableStatement 
+@ public
+fn greet(string name optional coalesce «world») → string {
+return name
+}
+
+# CONVERTED FunctionDeclaration identity
+@ public
+fn identity<T>(T item) → T {
+return item
+}
+
+# CONVERTED FunctionDeclaration loopSum
+@ public
+fn loopSum(f64 n) → f64 {
+mut f64 i ← 0.0
+mut f64 total ← 0.0
+while (i ≺ n) {
+total ← (total + i)
+i ← i + 1.0
+}
+if (total ≻ 5.0) {
+return total
+}
+else {
+return 5.0
+}
+}
+
+# CONVERTED FunctionDeclaration total
+@ public
+fn total(list<f64> xs) → f64 {
+mut f64 out ← 0.0
+for from xs let x {
+out ← out + x
+}
+return out
+}
+
+# CONVERTED FunctionDeclaration doubled
+@ public
+fn doubled(list<f64> xs) → list<f64> {
+return xs.map((f64 x ∴ (x * 2.0)))
+}
+
+# CONVERTED FunctionDeclaration count
+@ public
+fn count(list<f64> xs) → f64 {
+return (xs.length() ↦ f64)
+}
+
+# CONVERTED FunctionDeclaration positive
+@ public
+fn positive(f64 x) → f64 {
+return x
+}
+
+# CONVERTED FunctionDeclaration adjustedSum
+@ public
+fn adjustedSum(list<f64> xs) → f64 {
+mut f64 total ← 0.0
+for from xs mut x {
+x ← x + 1.0
+total ← total + x
+}
+return total
+}
+
+# CONVERTED FunctionDeclaration scale
+@ public
+fn scale(f64 x) → f64 {
+mut f64 result ← x
+result ← result * 3.0
+result ← result ÷ 2.0
+return result
+}
+
+# CONVERTED FunctionDeclaration isTruthy
+@ public
+fn isTruthy(f64 x) → bool {
+return (((x ≢ 0.0) and (x ≡ x)) ✓ true ✗ false)
+}
+
+# CONVERTED FunctionDeclaration nanNumber
+@ public
+fn nanNumber(f64 x) → bool {
+return (x ≢ x)
+}
+
+# CONVERTED FunctionDeclaration finiteNumber
+@ public
+fn finiteNumber(f64 x) → bool {
+return ((x - x) ≡ 0.0)
+}
+
+# CONVERTED FunctionDeclaration absolute
+@ public
+fn absolute(f64 x) → f64 {
+return (x).abs()
+}
+
+# CONVERTED FunctionDeclaration sumReduced
+@ public
+fn sumReduced(list<f64> xs) → f64 {
+return xs.reduce((f64 a, f64 x) ∴ (a + x), 0.0)
+}
+
+# CONVERTED FunctionDeclaration aboveOne
+@ public
+fn aboveOne(list<f64> xs) → list<f64> {
+return xs.filter((f64 x ∴ (x ≻ 1.0)))
+}
+
+# CONVERTED FunctionDeclaration truthyValues
+@ public
+fn truthyValues(list<f64> xs) → list<f64> {
+return xs.filter((f64 x ∴ ((x ≢ 0.0) and (x ≡ x))))
+}
+
+# CONVERTED FunctionDeclaration anyTruthy
+@ public
+fn anyTruthy(list<f64> xs) → bool {
+return xs.any((f64 x ∴ ((x ≢ 0.0) and (x ≡ x))))
+}
+
+# CONVERTED FunctionDeclaration allPositive
+@ public
+fn allPositive(list<f64> xs) → bool {
+return xs.all((f64 x ∴ (x ≻ 0.0)))
+}
+
+# CONVERTED FunctionDeclaration reciprocalMin
+@ public
+fn reciprocalMin(f64 x, f64 y) → f64 {
+return (1.0 ÷ (x ⊓ y))
+}
+
+# CONVERTED FunctionDeclaration reciprocalMax
+@ public
+fn reciprocalMax(f64 x, f64 y) → f64 {
+return (1.0 ÷ (x ⊔ y))
+}
+

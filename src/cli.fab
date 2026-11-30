@@ -1,0 +1,61 @@
++++ toml
+locale = "en"
+
++++ faber
+import from "norma:process"
+
+import from "./frontends/typescript/rewrite" let typescript
+
+import from "./frontends/typescript/tree"
+
+# Command dispatch stays independent of each source language's conversion rules.
+@ public
+fn run(list<string> args) → void {
+    if args.length() ≺ 2 {
+        panic "usage: faber-rewrite ts INPUT.ts [--partial] | faber-rewrite ts-tree INPUT_DIR OUTPUT_DIR [--partial]"
+    }
+
+    let string root ← process.read_env("REDIGO_HOME") coalesce process.cwd()
+
+    if args[0] ≡ "ts-tree" {
+        if args.length() ≺ 3 or args.length() ≻ 4 {
+            panic "usage: faber-rewrite ts-tree INPUT_DIR OUTPUT_DIR [--partial]"
+        }
+
+        let bool partial ← args.length() ≡ 4
+
+        if partial and args[3] ≢ "--partial" {
+            panic "unknown option"
+        }
+
+        do {
+            tree.convert(root, args[1], args[2], partial)
+        }
+        catch err {
+            panic err
+        }
+
+        return
+    }
+
+    if args.length() ≻ 3 {
+        panic "usage: faber-rewrite ts INPUT.ts [--partial]"
+    }
+
+    if args[0] ≢ "ts" {
+        panic "unsupported source language: §"(args[0])
+    }
+
+    let bool partial ← args.length() ≡ 3
+
+    if partial and args[2] ≢ "--partial" {
+        panic "unknown option"
+    }
+
+    do {
+        print typescript.rewrite(root, args[1], partial)
+    }
+    catch err {
+        panic err
+    }
+}

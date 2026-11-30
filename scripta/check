@@ -1,0 +1,178 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+faber format --check src tests/fixtures/predicate-short-circuit.fab
+faber check .
+probe=$(mktemp -d "${TMPDIR:-/tmp}/redigo-check.XXXXXX")
+cleanup() {
+    rm -f "$probe/generated.fab" "$probe/generated.ts" "$probe/run.fab" "$probe/actual" "$probe/error"
+    rm -f "$probe/tree-out/main.fab" "$probe/tree-out/helper.fab" "$probe/tree-out/nested/value.fab"
+    rm -f "$probe/tree-partial/good.fab" "$probe/tree-partial/bad.fab"
+    rm -f "$probe/link-input" "$probe/dangling-output" "$probe/linked-source/linked.ts"
+    if [ -d "$probe/linked-source" ]; then rmdir "$probe/linked-source"; fi
+    if [ -d "$probe/tree-out/nested" ]; then rmdir "$probe/tree-out/nested"; fi
+    if [ -d "$probe/tree-out" ]; then rmdir "$probe/tree-out"; fi
+    if [ -d "$probe/tree-partial" ]; then rmdir "$probe/tree-partial"; fi
+    rmdir "$probe"
+}
+trap cleanup EXIT
+REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts tests/fixtures/features.ts > "$probe/generated.fab"
+cmp tests/fixtures/features.expected.txt "$probe/generated.fab"
+faber emit --target ts "$probe/generated.fab" -o "$probe/generated.ts"
+"$root/node_modules/.bin/tsc" --noEmit --skipLibCheck --target es2022 --module nodenext --moduleResolution nodenext "$probe/generated.ts"
+cat "$probe/generated.fab" tests/fixtures/entry.txt > "$probe/run.fab"
+faber check --lower "$probe/run.fab"
+faber shell "$probe/run.fab" > "$probe/actual"
+diff -u tests/fixtures/features.stdout "$probe/actual"
+node tests/fixtures/features.runner.cjs > "$probe/actual"
+diff -u tests/fixtures/features.stdout "$probe/actual"
+faber shell tests/fixtures/predicate-short-circuit.fab > "$probe/actual"
+diff -u tests/fixtures/predicate-short-circuit.stdout "$probe/actual"
+# A string's JavaScript length is UTF-16 code units, not Faber character count.
+if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts tests/fixtures/refusals/string-length.ts > "$probe/actual" 2> "$probe/error"; then
+    printf 'expected string length to be refused\n' >&2
+    exit 1
+fi
+if [ -s "$probe/actual" ] || ! grep -q 'at 2:57:.*UTF-16 code units' "$probe/error"; then
+    printf 'missing string length refusal or unexpected strict output\n' >&2
+    exit 1
+fi
+REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts tests/fixtures/refusals/string-length.ts --partial > "$probe/actual"
+grep -q 'fn before' "$probe/actual"
+grep -q '# SKIPPED FunctionDeclaration utf16Length' "$probe/actual"
+grep -q 'UTF-16 code units' "$probe/actual"
+grep -q 'fn after' "$probe/actual"
+# Function-scoped, existing-place and destructured loop binders cannot be
+# replaced with a fresh simple loop-local binding.
+for fixture in for-of-var for-of-assignment for-of-destructure; do
+    if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts "tests/fixtures/refusals/$fixture.ts" > "$probe/actual" 2> "$probe/error"; then
+        printf 'expected %s to be refused\n' "$fixture" >&2
+        exit 1
+    fi
+    if [ -s "$probe/actual" ] || ! grep -q 'ForOfStatement' "$probe/error"; then
+        printf 'missing loop refusal or unexpected output for %s\n' "$fixture" >&2
+        exit 1
+    fi
+done
+if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts tests/fixtures/refusals/var-declaration.ts > "$probe/actual" 2> "$probe/error"; then
+    printf 'expected var declaration to be refused\n' >&2
+    exit 1
+fi
+if [ -s "$probe/actual" ] || ! grep -q 'VariableStatement' "$probe/error"; then
+    printf 'missing var declaration refusal or unexpected output\n' >&2
+    exit 1
+fi
+# Repeating a numeric condition expression could repeat side effects.
+if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts tests/fixtures/refusals/numeric-condition-expression.ts > "$probe/actual" 2> "$probe/error"; then
+    printf 'expected numeric condition expression to be refused\n' >&2
+    exit 1
+fi
+if [ -s "$probe/actual" ] || ! grep -q 'unsupported JavaScript truthiness' "$probe/error"; then
+    printf 'missing numeric condition refusal or unexpected output\n' >&2
+    exit 1
+fi
+# A local import called Math must not receive the global Math.abs mapping.
+REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts tests/fixtures/shadowed-builtins/input.ts > "$probe/actual"
+if ! grep -q 'Math.abs(x)' "$probe/actual" || grep -q '(x).abs()' "$probe/actual"; then
+    printf 'shadowed Math was treated as the global builtin\n' >&2
+    exit 1
+fi
+# UTF-16 ordering differs from Unicode scalar ordering for supplementary text.
+if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts tests/fixtures/refusals/string-order.ts > "$probe/actual" 2> "$probe/error"; then
+    printf 'expected string ordering to be refused\n' >&2
+    exit 1
+fi
+if [ -s "$probe/actual" ] || ! grep -q 'non-numeric ordering' "$probe/error"; then
+    printf 'missing string ordering refusal or unexpected output\n' >&2
+    exit 1
+fi
+# A missing reduce seed and optional calls require different control flow.
+for fixture in unseeded-reduce optional-call optional-reduce optional-math; do
+    if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts "tests/fixtures/refusals/$fixture.ts" > "$probe/actual" 2> "$probe/error"; then
+        printf 'expected %s to be refused\n' "$fixture" >&2
+        exit 1
+    fi
+    if [ -s "$probe/actual" ] || ! grep -q 'CallExpression' "$probe/error"; then
+        printf 'missing call refusal or unexpected output for %s\n' "$fixture" >&2
+        exit 1
+    fi
+done
+# A type predicate carries a narrowing contract that a Boolean closure loses.
+if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts tests/fixtures/refusals/filter-type-predicate.ts > "$probe/actual" 2> "$probe/error"; then
+    printf 'expected predicate contract to be refused\n' >&2
+    exit 1
+fi
+if [ -s "$probe/actual" ] || ! grep -q 'ArrowFunction' "$probe/error"; then
+    printf 'missing predicate contract refusal or unexpected output\n' >&2
+    exit 1
+fi
+# A valid project config admits conversion; configured diagnostics stay enabled.
+REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts tests/fixtures/valid-config/input.ts > "$probe/actual"
+grep -q 'fn identity(f64 x)' "$probe/actual"
+# Non-finite numeric literals need an explicit Faber representation.
+if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts tests/fixtures/refusals/nonfinite-literal.ts > "$probe/actual" 2> "$probe/error"; then
+    printf 'expected non-finite literal to be refused\n' >&2; exit 1
+fi
+if [ -s "$probe/actual" ] || ! grep -q 'NumericLiteral' "$probe/error"; then
+    printf 'missing non-finite literal refusal or unexpected output\n' >&2; exit 1
+fi
+# Configuration errors must stop both strict and partial rewrites before output.
+for case in 'invalid-config:TS5023' 'missing-config-base:TS5083' 'malformed-config:TS1109' 'config-options:TS6133'; do
+    fixture=${case%%:*}
+    diagnostic=${case#*:}
+    for mode in strict partial; do
+        set --
+        if [ "$mode" = partial ]; then set -- --partial; fi
+        if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts "tests/fixtures/$fixture/input.ts" "$@" > "$probe/actual" 2> "$probe/error"; then
+            printf 'expected %s to fail in %s mode\n' "$fixture" "$mode" >&2
+            exit 1
+        fi
+        if [ -s "$probe/actual" ] || ! grep -q "$diagnostic" "$probe/error"; then
+            printf 'missing %s or unexpected output for %s in %s mode\n' "$diagnostic" "$fixture" "$mode" >&2
+            exit 1
+        fi
+    done
+done
+# Directory conversion preserves the layout and resolves in-tree imports.
+REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts-tree tests/fixtures/tree/basic "$probe/tree-out" > "$probe/actual"
+test -f "$probe/tree-out/helper.fab"
+test -f "$probe/tree-out/nested/value.fab"
+grep -q 'import from «./helper»' "$probe/tree-out/main.fab"
+faber check --lower "$probe/tree-out/main.fab"
+printf '\nmain { print calculate(3.0) }\n' >> "$probe/tree-out/main.fab"
+faber shell "$probe/tree-out/main.fab" > "$probe/actual"
+[ "$(cat "$probe/actual")" = '19.0' ]
+# Never replace an existing output, including when it contains generated files.
+if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts-tree tests/fixtures/tree/basic "$probe/tree-out" > "$probe/actual" 2> "$probe/error"; then
+    printf 'expected existing directory refusal\n' >&2; exit 1
+fi
+grep -q 'output already exists' "$probe/error"
+# Refuse symlinks at the input root, within the tree, and at the output.
+ln -s "$root/tests/fixtures/tree/basic" "$probe/link-input"
+mkdir "$probe/linked-source"
+ln -s "$root/tests/fixtures/tree/basic/helper.ts" "$probe/linked-source/linked.ts"
+ln -s "$probe/nonexistent" "$probe/dangling-output"
+for input in "$probe/link-input" "$probe/linked-source"; do
+    if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts-tree "$input" "$probe/tree-failed" > "$probe/actual" 2> "$probe/error"; then
+        printf 'expected symlink refusal\n' >&2; exit 1
+    fi
+    test ! -e "$probe/tree-failed"
+done
+if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts-tree tests/fixtures/tree/basic "$probe/dangling-output" > "$probe/actual" 2> "$probe/error"; then
+    printf 'expected output symlink refusal\n' >&2; exit 1
+fi
+# Parent traversal and unsupported declarations fail before creating output.
+for fixture in parent unsupported type-error; do
+    if REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts-tree "tests/fixtures/tree/$fixture" "$probe/tree-failed" > "$probe/actual" 2> "$probe/error"; then
+        printf 'expected tree %s to fail\n' "$fixture" >&2; exit 1
+    fi
+    if [ -e "$probe/tree-failed" ]; then printf 'failed conversion created output\n' >&2; exit 1; fi
+    if [ "$fixture" = parent ]; then grep -q '../base' "$probe/error"; fi
+    if [ "$fixture" = unsupported ]; then grep -q 'bad.ts' "$probe/error"; fi
+    if [ "$fixture" = type-error ]; then grep -q 'TS2304' "$probe/error"; fi
+done
+REDIGO_HOME="$root" faber shell "$root/src/main.fab" ts-tree tests/fixtures/tree/unsupported "$probe/tree-partial" --partial > "$probe/actual"
+grep -q '# SKIPPED' "$probe/tree-partial/bad.fab"
+grep -q 'fn identity' "$probe/tree-partial/good.fab"
+printf 'Redigo smoke checks passed.\n'

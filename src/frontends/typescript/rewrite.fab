@@ -1,0 +1,50 @@
++++ toml
+locale = "en"
+
++++ faber
+import from "./nodes"
+
+import from "./declarations"
+
+import from "./adapter"
+
+import from "./emission" let output
+
+fn convert(value root, bool partial) → string ⇥ string {
+    mut string out ← output.header()
+
+    for from nodes.items(root, "items") let decl {
+        do {
+            let string code ← declarations.declaration(decl)
+            out ← out + "\n# CONVERTED § §\n§"(nodes.field(decl, "kind"), nodes.field(decl, "name"), code)
+        }
+        catch err {
+            if not partial {
+                throw err
+            }
+
+            out ← out + "\n# SKIPPED § §\n"(nodes.field(decl, "kind"), nodes.field(decl, "name"))
+
+            for from err.split("\n") let line {
+                out ← out + "# §\n"(line)
+            }
+        }
+    }
+
+    return out
+}
+
+@ public
+fn rewrite(string root, string input, bool partial) → string ⇥ string {
+    return convert(adapter.load(root, input, ""), partial)
+}
+
+@ public
+fn rewrite_project_file(string root, string input, string project, bool partial) → string ⇥ string {
+    do {
+        return convert(adapter.load(root, input, project), partial)
+    }
+    catch err {
+        throw "§: §"(input, err)
+    }
+}

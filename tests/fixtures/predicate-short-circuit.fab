@@ -1,0 +1,25 @@
++++ toml
+locale = "en"
+
++++ faber
+fn some_test(f64 x) → bool {
+    if x ≡ 2.0 {
+        panic "visited after some match"
+    }
+
+    return x ≡ 1.0
+}
+
+fn every_test(f64 x) → bool {
+    if x ≡ 2.0 {
+        panic "visited after every failure"
+    }
+
+    return x ≡ 0.0
+}
+
+main {
+    let list<f64> xs ← [1.0, 2.0]
+    print xs.any(f64 x ∴ some_test(x))
+    print xs.all(f64 x ∴ every_test(x))
+}

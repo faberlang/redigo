@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+REDIGO_HOME=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+export REDIGO_HOME
+if [ -x "$REDIGO_HOME/target/faber-rewrite" ]; then
+    exec "$REDIGO_HOME/target/faber-rewrite" "$@"
+fi
+exec faber shell "$REDIGO_HOME/src/main.fab" "$@"

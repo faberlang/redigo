@@ -1,0 +1,274 @@
++++ toml
+locale = "en"
+
++++ faber
+import from "norma:value"
+
+import from "norma:text"
+
+import from "./nodes"
+
+import from "./types"
+
+import from "./emission" let output
+
+@ public
+fn expr(value n) → string ⇥ string {
+    let string kind ← nodes.field(n, "kind")
+
+    if kind ≡ "Identifier" {
+        if nodes.flag(n, "foreign") then return "(§ ↦ §)"(nodes.field(n, "text"), types.type_name(nodes.field(n, "type")))
+
+        return nodes.field(n, "text")
+    }
+
+    if kind ≡ "NumericLiteral" {
+        let string raw ← nodes.field(n, "literal")
+
+        if raw ≡ "Infinity" or raw.contains("x") or raw.contains("X") or raw.contains("b") or raw.contains("o") then return nodes.refuse(n)
+
+        return (raw.contains(".") or raw.contains("e") or raw.contains("E")) ✓ raw ✗ raw + ".0"
+    }
+
+    if kind ≡ "StringLiteral" {
+        if nodes.field(n, "literal").contains("§") or nodes.field(n, "literal").contains("»") or nodes.field(n, "literal").contains("\\") then return nodes.refuse(n)
+
+        return output.quoted(nodes.field(n, "literal"))
+    }
+
+    if kind ≡ "TrueKeyword" then return "true"
+
+    if kind ≡ "FalseKeyword" then return "false"
+
+    if kind ≡ "ParenthesizedExpression" then return "(§)"(expr(value.get(n, "expr")))
+
+    if kind ≡ "PrefixUnaryExpression" {
+        let string op ← nodes.field(n, "op")
+
+        if op ≡ "-" then return "(-§)"(expr(value.get(n, "expr")))
+
+        if op ≡ "+" and nodes.field(value.get(n, "expr"), "type") ≡ "number" then return expr(value.get(n, "expr"))
+
+        if op ≡ "!" then return "(not §)"(condition(value.get(n, "expr")))
+
+        return nodes.refuse(n)
+    }
+
+    if kind ≡ "ConditionalExpression" then return "(§ ✓ § ✗ §)"(condition(value.get(n, "test")), expr(value.get(n, "then")), expr(value.get(n, "else")))
+
+    if kind ≡ "BinaryExpression" {
+        let string op ← nodes.field(n, "op")
+
+        if op ≡ "&&" or op ≡ "||" {
+            if nodes.field(n, "type") ≢ "boolean" then return nodes.explain(n, "value-returning JavaScript logical operator needs lowering")
+
+            return "(§ § §)"(condition(value.get(n, "left")), op ≡ "&&" ✓ "and" ✗ "or", condition(value.get(n, "right")))
+        }
+
+        let string left_type ← nodes.field(value.get(n, "left"), "type")
+        let string right_type ← nodes.field(value.get(n, "right"), "type")
+
+        if op ≡ "===" or op ≡ "!==" {
+            if left_type ≢ "number" and left_type ≢ "string" and left_type ≢ "boolean" or left_type ≢ right_type then return nodes.explain(n, "JavaScript equality needs matching primitive types; reference equality must not become structural equality")
+        }
+
+        if op ≡ "<" or op ≡ ">" or op ≡ "<=" or op ≡ ">=" {
+            if left_type ≢ "number" or right_type ≢ "number" then return nodes.explain(n, "JavaScript non-numeric ordering needs a UTF-16 and coercion aware mapping")
+        }
+
+        mut string mapped ← op
+
+        if op ≡ "/" {
+            mapped ← "÷"
+        }
+        elif op ≡ "===" {
+            mapped ← "≡"
+        }
+        elif op ≡ "!==" {
+            mapped ← "≢"
+        }
+        elif op ≡ "<" {
+            mapped ← "≺"
+        }
+        elif op ≡ ">" {
+            mapped ← "≻"
+        }
+        elif op ≡ "<=" {
+            mapped ← "≼"
+        }
+        elif op ≡ ">=" {
+            mapped ← "≽"
+        }
+        elif op ≢ "+" and op ≢ "-" and op ≢ "*" then return nodes.refuse(n)
+
+        return "(§ § §)"(expr(value.get(n, "left")), mapped, expr(value.get(n, "right")))
+    }
+
+    if kind ≡ "PropertyAccessExpression" {
+        if nodes.flag(n, "optional") then return nodes.refuse(n)
+
+        let value receiver ← value.get(n, "expr")
+
+        if nodes.field(n, "name") ≡ "length" {
+            let string receiver_type ← nodes.field(receiver, "type")
+
+            if receiver_type ≡ "string" then return nodes.explain(n, "JavaScript string length counts UTF-16 code units; Faber string length needs a semantic bridge")
+
+            if receiver_type.ends_with("[]") then return "(§.length() ↦ f64)"(expr(receiver))
+        }
+
+        return "§.§"(expr(receiver), nodes.field(n, "name"))
+    }
+
+    if kind ≡ "CallExpression" {
+        if nodes.flag(n, "optional") then return nodes.refuse(n)
+
+        let value callee ← value.get(n, "callee")
+        let list<value> raw_args ← nodes.items(n, "args")
+
+        if nodes.field(callee, "kind") ≡ "PropertyAccessExpression" and nodes.field(callee, "name") ≡ "reduce" and nodes.field(value.get(callee, "expr"), "type").ends_with("[]") {
+            if nodes.flag(callee, "optional") or raw_args.length() ≢ 2 then return nodes.refuse(n)
+
+            return "§.reduce(§, §)"(expr(value.get(callee, "expr")), reducer(raw_args[0]), expr(raw_args[1]))
+        }
+
+        let string array_method ← nodes.field(callee, "name")
+
+        if nodes.field(callee, "kind") ≡ "PropertyAccessExpression" and (array_method ≡ "filter" or array_method ≡ "some" or array_method ≡ "every") and nodes.field(value.get(callee, "expr"), "type").ends_with("[]") and raw_args.length() ≡ 1 and nodes.field(raw_args[0], "kind") ≡ "ArrowFunction" {
+            if nodes.flag(callee, "optional") then return nodes.refuse(n)
+
+            mut string mapped ← "filter"
+
+            if array_method ≡ "some" {
+                mapped ← "any"
+            }
+            elif array_method ≡ "every" {
+                mapped ← "all"
+            }
+
+            return "§.§(§)"(expr(value.get(callee, "expr")), mapped, predicate(raw_args[0]))
+        }
+
+        mut list<string> args ← []
+
+        for from raw_args let arg {
+            args.append(expr(arg))
+        }
+
+        let value owner ← value.get(callee, "expr")
+
+        if nodes.field(callee, "kind") ≡ "PropertyAccessExpression" and nodes.field(owner, "text") ≡ "Number" and nodes.flag(owner, "globalBuiltin") {
+            let string method ← nodes.field(callee, "name")
+
+            if args.length() ≡ 1 and nodes.field(raw_args[0], "kind") ≡ "Identifier" and nodes.field(raw_args[0], "type") ≡ "number" and nodes.flag(raw_args[0], "localBinding") {
+                if method ≡ "isNaN" then return "(§ ≢ §)"(args[0], args[0])
+
+                if method ≡ "isFinite" then return "((§ - §) ≡ 0.0)"(args[0], args[0])
+            }
+
+            return nodes.refuse(n)
+        }
+
+        if nodes.field(callee, "kind") ≡ "PropertyAccessExpression" and nodes.field(owner, "text") ≡ "Math" and nodes.flag(owner, "globalBuiltin") {
+            let string method ← nodes.field(callee, "name")
+
+            if args.length() ≡ 1 {
+                let string a ← args[0]
+
+                if method ≡ "trunc" or method ≡ "floor" or method ≡ "ceil" then return nodes.explain(n, "Faber rounding returns bounded integers; JavaScript float rounding needs a semantic bridge")
+
+                if method ≡ "abs" or method ≡ "sqrt" then return "(§).§()"(a, method)
+            }
+
+            if args.length() ≡ 2 and (method ≡ "min" or method ≡ "max") then return "(§ § §)"(args[0], method ≡ "min" ✓ "⊓" ✗ "⊔", args[1])
+
+            return nodes.refuse(n)
+        }
+
+        if nodes.flag(n, "foreign") {
+            let string invocation ← "§(§)"(nodes.field(callee, "text"), text.join(args, ", "))
+            return "(§ ↦ §)"(invocation, types.type_name(nodes.field(n, "type")))
+        }
+
+        if nodes.field(callee, "kind") ≡ "PropertyAccessExpression" and nodes.field(value.get(callee, "expr"), "type") ≡ "string" {
+            let string method ← nodes.field(callee, "name")
+            let string receiver ← expr(value.get(callee, "expr"))
+
+            if method ≡ "toLowerCase" and args.length() ≡ 0 then return "§.lowercase()"(receiver)
+
+            if method ≡ "toUpperCase" and args.length() ≡ 0 then return "§.uppercase()"(receiver)
+
+            return nodes.explain(n, "JavaScript string method mapping pending: §"(method))
+        }
+
+        return "§(§)"(expr(callee), text.join(args, ", "))
+    }
+
+    if kind ≡ "ArrowFunction" {
+        let list<value> ps ← nodes.items(n, "params")
+
+        if nodes.flag(n, "unsupported") or nodes.flag(n, "predicate") or ps.length() ≢ 1 or nodes.field(value.get(n, "body"), "kind") ≡ "Block" or nodes.items(n, "generics").length() ≻ 0 then return nodes.refuse(n)
+
+        let value p ← ps[0]
+
+        if nodes.flag(p, "optional") or nodes.flag(p, "rest") or value.get(p, "init") not is none then return nodes.refuse(p)
+
+        return "(§ § ∴ §)"(types.type_name(nodes.field(p, "type")), nodes.field(p, "name"), expr(value.get(n, "body")))
+    }
+
+    if kind ≡ "ArrayLiteralExpression" {
+        mut list<string> values ← []
+
+        for from nodes.items(n, "items") let item {
+            values.append(expr(item))
+        }
+
+        return "[§]"(text.join(values, ", "))
+    }
+
+    return nodes.refuse(n)
+}
+
+@ public
+fn condition(value n) → string ⇥ string {
+    let string ty ← nodes.field(n, "type")
+
+    if ty ≡ "boolean" then return expr(n)
+
+    if ty ≡ "string" then return "(§.length() ≢ 0)"(expr(n))
+
+    if ty ≡ "number" and nodes.field(n, "kind") ≡ "Identifier" and nodes.flag(n, "localBinding") {
+        let string name ← expr(n)
+        return "((§ ≢ 0.0) and (§ ≡ §))"(name, name, name)
+    }
+
+    return nodes.explain(n, "unsupported JavaScript truthiness for §"(ty))
+}
+
+fn reducer(value n) → string ⇥ string {
+    let list<value> params ← nodes.items(n, "params")
+
+    if nodes.field(n, "kind") ≢ "ArrowFunction" or nodes.flag(n, "unsupported") or params.length() ≢ 2 or nodes.field(value.get(n, "body"), "kind") ≡ "Block" or nodes.items(n, "generics").length() ≻ 0 then return nodes.refuse(n)
+
+    mut list<string> rendered ← []
+
+    for from params let p {
+        if nodes.flag(p, "optional") or nodes.flag(p, "rest") or nodes.flag(p, "unsupported") or value.get(p, "init") not is none then return nodes.refuse(p)
+
+        rendered.append("§ §"(types.type_name(nodes.field(p, "type")), nodes.field(p, "name")))
+    }
+
+    return "(§) ∴ §"(text.join(rendered, ", "), expr(value.get(n, "body")))
+}
+
+fn predicate(value n) → string ⇥ string {
+    let list<value> params ← nodes.items(n, "params")
+
+    if nodes.flag(n, "unsupported") or nodes.flag(n, "predicate") or params.length() ≢ 1 or nodes.field(value.get(n, "body"), "kind") ≡ "Block" or nodes.items(n, "generics").length() ≻ 0 then return nodes.refuse(n)
+
+    let value p ← params[0]
+
+    if nodes.flag(p, "optional") or nodes.flag(p, "rest") or nodes.flag(p, "unsupported") or value.get(p, "init") not is none then return nodes.refuse(p)
+
+    return "(§ § ∴ §)"(types.type_name(nodes.field(p, "type")), nodes.field(p, "name"), condition(value.get(n, "body")))
+}
