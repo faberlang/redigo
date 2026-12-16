@@ -21,8 +21,8 @@ Preserve unrelated work. Never use recursive `rm`; use `trash` for directories.
 ## Faber first
 
 Code and emitted source currently use the English locale. Load the Faber skill
-from the sibling `../radix/skills/faber/SKILL.md` before editing `.fab`. Verify
-syntax against the sibling's live `grammar/EBNF.md`, locale pack and corpus,
+from the sibling `../faber/skills/faber/SKILL.md` before editing `.fab`. Verify
+syntax against the sibling's live `grammar/sources/source.fg`, locale pack and corpus,
 then check it with the installed compiler. Do not assume that checkout and the
 installed binary have the same features. Never use archived sources as proof of
 current syntax. If the sibling checkout is unavailable, locate the installed
@@ -30,9 +30,9 @@ skill or report the missing source rather than inventing language rules.
 
 Conversion logic belongs in Faber under `src/frontends/<language>/`. The
 JavaScript adapter is limited to TypeScript compiler API access and transporting
-syntax/type facts. Node/npm are legitimate dependencies here; the Radix-specific
+syntax/type facts. Node/npm are legitimate dependencies here; the Faber compiler's
 ban on Node tooling does not make them forbidden in Redigo. Keep these external
-compiler dependencies outside Radix.
+compiler dependencies outside `faber`.
 
 ## Ownership map
 
@@ -86,7 +86,7 @@ Update an expected fixture only when the behavior change is understood. Do not
 weaken checks, defaults or source type checking to turn a failure green.
 
 Use focused checks for this small project; do not build or test the entire
-Radix compiler to validate a Redigo-only change. Initial single-file measurements
+Faber compiler to validate a Redigo-only change. Initial single-file measurements
 on 2026-11-30 with Faber 1.27.0 were 0.588s for the smoke check and 0.184s for a
 native build. These are historical baselines, not timings for the current module
 layout. Measure before declaring the current loop slow. Prototype complexity
